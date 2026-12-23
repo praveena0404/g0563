@@ -33,23 +33,25 @@
   window.addEventListener("resize", resize);
   resize();
 
-  // --- Track Definition (Closed Catmull-Rom Spline) ---
+  // --- Track Definition (Closed Catmull-Rom Spline with sharp turns) ---
   const controlPoints = [
     { x: 0, y: -620 },
     { x: 680, y: -620 },
-    { x: 1150, y: -320 },
-    { x: 1220, y: 220 },
-    { x: 850, y: 650 },
-    { x: 250, y: 520 },
-    { x: -180, y: 780 },
-    { x: -820, y: 680 },
-    { x: -1160, y: 220 },
-    { x: -1020, y: -380 },
+    { x: 1180, y: -380 },
+    { x: 980, y: 40 },
+    { x: 1260, y: 360 },
+    { x: 820, y: 690 },
+    { x: 250, y: 480 },
+    { x: -160, y: 820 },
+    { x: -860, y: 680 },
+    { x: -1160, y: 180 },
+    { x: -880, y: -220 },
+    { x: -1080, y: -480 },
     { x: -520, y: -620 },
   ];
 
-  const ROAD_WIDTH = 210;
-  const CURB_WIDTH = 16;
+  const ROAD_WIDTH = 155;
+  const CURB_WIDTH = 14;
 
   function catmullRom(p0, p1, p2, p3, t) {
     const t2 = t * t;
@@ -155,14 +157,18 @@
   // Static road obstacles (traffic cones / barriers placed along the track)
   const roadObstacles = [];
   const obstaclePlacements = [
-    { idx: 42, offset: -48 },
-    { idx: 45, offset: -48 },
-    { idx: 95, offset: 52 },
-    { idx: 145, offset: -45 },
-    { idx: 195, offset: 48 },
+    { idx: 35, offset: -36 },
+    { idx: 42, offset: 38 },
+    { idx: 78, offset: -34 },
+    { idx: 110, offset: 36 },
+    { idx: 145, offset: -35 },
+    { idx: 175, offset: 35 },
+    { idx: 215, offset: -38 },
     { idx: 245, offset: 0 },
-    { idx: 300, offset: -50 },
-    { idx: 350, offset: 45 },
+    { idx: 295, offset: -36 },
+    { idx: 335, offset: 36 },
+    { idx: 385, offset: -34 },
+    { idx: 420, offset: 34 },
   ];
   for (const op of obstaclePlacements) {
     const pt = trackPoints[op.idx % trackPoints.length];
@@ -175,10 +181,17 @@
 
   // Moving obstacles (oscillating hazard drones across the track)
   const movingObstacles = [
-    { idx: 70, amp: 70, speed: 2.0, phase: 0, radius: 16, x: 0, y: 0 },
-    { idx: 170, amp: 75, speed: 2.3, phase: 1.5, radius: 16, x: 0, y: 0 },
-    { idx: 270, amp: 70, speed: 1.9, phase: 3.1, radius: 16, x: 0, y: 0 },
+    { idx: 68, amp: 52, speed: 2.2, phase: 0, radius: 15, x: 0, y: 0 },
+    { idx: 165, amp: 54, speed: 2.5, phase: 1.5, radius: 15, x: 0, y: 0 },
+    { idx: 265, amp: 52, speed: 2.1, phase: 3.1, radius: 15, x: 0, y: 0 },
+    { idx: 360, amp: 50, speed: 2.4, phase: 0.8, radius: 15, x: 0, y: 0 },
   ];
+
+  // Limited cooling zones (blue mist pads that accelerate cooling)
+  const coolingZones = [125, 290].map((idx) => {
+    const pt = trackPoints[idx % trackPoints.length];
+    return { x: pt.x, y: pt.y, radius: 55 };
+  });
 
   // Objective 1: Energy Targets
   const energyIndices = [25, 65, 115, 160, 210, 260, 315, 365];
@@ -350,8 +363,12 @@
         nitro.overheated = true;
       }
     } else {
+      const inCoolingZone = coolingZones.some(
+        (cz) => Math.hypot(car.x - cz.x, car.y - cz.y) < cz.radius
+      );
+      const coolRate = inCoolingZone ? 28 : 8;
       nitro.charge = Math.min(100, nitro.charge + 12 * dt);
-      nitro.heat = Math.max(0, nitro.heat - 16 * dt);
+      nitro.heat = Math.max(0, nitro.heat - coolRate * dt);
       if (nitro.overheated && nitro.heat <= 40) {
         nitro.overheated = false;
       }
@@ -865,6 +882,20 @@
     ctx.translate(viewWidth / 2 - camera.x + shakeX, viewHeight / 2 - camera.y + shakeY);
 
     drawTrack();
+
+    // Cooling zones (blue mist pads)
+    for (const cz of coolingZones) {
+      ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
+      ctx.beginPath();
+      ctx.arc(cz.x, cz.y, cz.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 8]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     // Static road obstacles (traffic cones)
     for (const obs of roadObstacles) {
