@@ -185,6 +185,10 @@ body {
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.9);
 }
 
+.heat-pct.overheated {
+  color: #ef4444;
+}
+
 .hud-row {
   display: flex;
   justify-content: space-between;

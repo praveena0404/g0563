@@ -181,6 +181,7 @@
     active: false,
     wasActive: false,
     heat: 0,
+    overheated: false,
   };
 
   // Lap timing
@@ -272,17 +273,24 @@
     const trackInfo = getTrackInfo(car.x, car.y);
     const onRoad = trackInfo.dist <= ROAD_WIDTH * 0.5 + CURB_WIDTH * 0.5;
 
-    // Nitro boost activation, recharge & engine heat
-    nitro.active = boostPressed && nitro.charge > 0 && accelInput >= 0;
+    // Nitro boost activation, recharge & cooling system
+    nitro.active =
+      boostPressed && !nitro.overheated && nitro.charge > 0 && accelInput >= 0;
     if (nitro.active) {
       if (!nitro.wasActive) {
         nitro.heat = Math.min(100, nitro.heat + 12);
       }
       nitro.charge = Math.max(0, nitro.charge - 35 * dt);
       nitro.heat = Math.min(100, nitro.heat + 22 * dt);
+      if (nitro.heat >= 100) {
+        nitro.overheated = true;
+      }
     } else {
       nitro.charge = Math.min(100, nitro.charge + 12 * dt);
-      nitro.heat = Math.max(0, nitro.heat - 14 * dt);
+      nitro.heat = Math.max(0, nitro.heat - 16 * dt);
+      if (nitro.overheated && nitro.heat <= 40) {
+        nitro.overheated = false;
+      }
     }
     nitro.wasActive = nitro.active;
 
@@ -454,8 +462,11 @@
     nitroFillEl.classList.toggle("active", nitro.active);
     const heatRounded = Math.round(nitro.heat);
     heatFillEl.style.width = `${heatRounded}%`;
-    heatPctEl.textContent = `${heatRounded}%`;
-    heatFillEl.classList.toggle("hot", heatRounded >= 80);
+    heatPctEl.textContent = nitro.overheated
+      ? `COOLING ${heatRounded}%`
+      : `${heatRounded}%`;
+    heatPctEl.classList.toggle("overheated", nitro.overheated);
+    heatFillEl.classList.toggle("hot", heatRounded >= 80 || nitro.overheated);
     if (onRoad) {
       surfaceEl.textContent = "ASPHALT";
       surfaceEl.classList.remove("offroad");
