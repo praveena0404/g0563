@@ -181,7 +181,58 @@
   const camera = {
     x: car.x,
     y: car.y,
+    shake: 0,
   };
+
+  function resolveCircleCollision(cx, cy, r) {
+    const carRadius = 18;
+    const dx = car.x - cx;
+    const dy = car.y - cy;
+    const dist = Math.hypot(dx, dy);
+    const minDist = carRadius + r;
+    if (dist < minDist && dist > 0.0001) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const overlap = minDist - dist;
+      car.x += nx * overlap;
+      car.y += ny * overlap;
+
+      const vn = car.vx * nx + car.vy * ny;
+      if (vn < 0) {
+        car.vx -= 1.45 * vn * nx;
+        car.vy -= 1.45 * vn * ny;
+        car.vx *= 0.72;
+        car.vy *= 0.72;
+        camera.shake = Math.min(12, Math.abs(vn) * 0.025);
+      }
+    }
+  }
+
+  function resolveRectCollision(rx, ry, rw, rh) {
+    const carRadius = 18;
+    const halfW = rw / 2;
+    const halfH = rh / 2;
+    const closestX = Math.max(rx - halfW, Math.min(car.x, rx + halfW));
+    const closestY = Math.max(ry - halfH, Math.min(car.y, ry + halfH));
+    const dx = car.x - closestX;
+    const dy = car.y - closestY;
+    const dist = Math.hypot(dx, dy);
+    if (dist < carRadius && dist > 0.0001) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      car.x += nx * (carRadius - dist);
+      car.y += ny * (carRadius - dist);
+
+      const vn = car.vx * nx + car.vy * ny;
+      if (vn < 0) {
+        car.vx -= 1.4 * vn * nx;
+        car.vy -= 1.4 * vn * ny;
+        car.vx *= 0.7;
+        car.vy *= 0.7;
+        camera.shake = Math.min(12, Math.abs(vn) * 0.025);
+      }
+    }
+  }
 
   function formatTime(ms) {
     const totalSec = ms / 1000;
@@ -224,22 +275,29 @@
     let forwardVel = car.vx * fx + car.vy * fy;
     let lateralVel = car.vx * rx + car.vy * ry;
 
-    // Apply acceleration / braking
+    // Apply acceleration / braking / reverse
     if (accelInput > 0) {
       forwardVel += engineForce * dt;
     } else if (accelInput < 0) {
-      forwardVel -= engineForce * 0.85 * dt;
+      if (forwardVel > 20) {
+        // Strong braking when moving forward
+        forwardVel = Math.max(0, forwardVel - 780 * dt);
+      } else {
+        // Reverse
+        forwardVel -= engineForce * 0.75 * dt;
+      }
     }
 
     // Clamp forward speed
     forwardVel = Math.max(-maxSpeed * 0.4, Math.min(maxSpeed, forwardVel));
 
-    // Steering (stronger when moving)
+    // Steering (stronger when moving, smooth wheel angle)
     const speedFactor = Math.min(Math.abs(forwardVel) / 140, 1);
     const reverseSign = forwardVel >= -10 ? 1 : -1;
     const turnRate = (drifting ? 3.3 : 2.6) * speedFactor * reverseSign;
     car.angle += steerInput * turnRate * dt;
-    car.steerAngle = steerInput * 0.42;
+    const targetSteer = steerInput * 0.42;
+    car.steerAngle += (targetSteer - car.steerAngle) * (1 - Math.exp(-14 * dt));
 
     // Dampen lateral velocity (tire grip)
     lateralVel *= Math.exp(-grip * dt);
@@ -274,6 +332,16 @@
       car.y = WORLD_LIMIT_Y;
       car.vy *= -0.4;
     }
+
+    // Obstacle collision detection (trees & grandstands)
+    for (const t of trees) {
+      resolveCircleCollision(t.x, t.y, t.radius * 0.65);
+    }
+    for (const g of grandstands) {
+      resolveRectCollision(g.x, g.y, g.w, g.h);
+    }
+    car.speed = Math.hypot(car.vx, car.vy);
+    camera.shake = Math.max(0, camera.shake - 30 * dt);
 
     // Skid marks & dust particles
     if ((drifting && car.speed > 130) || (!onRoad && car.speed > 120)) {
@@ -354,7 +422,9 @@
 
     // Subtle mowed-grass grid pattern in world space
     ctx.save();
-    ctx.translate(viewWidth / 2 - camera.x, viewHeight / 2 - camera.y);
+    const shakeX = camera.shake > 0 ? (Math.random() - 0.5) * camera.shake : 0;
+    const shakeY = camera.shake > 0 ? (Math.random() - 0.5) * camera.shake : 0;
+    ctx.translate(viewWidth / 2 - camera.x + shakeX, viewHeight / 2 - camera.y + shakeY);
     const step = 120;
     const startX = Math.floor((camera.x - viewWidth / 2) / step) * step;
     const endX = camera.x + viewWidth / 2 + step;
@@ -595,7 +665,9 @@
     drawBackgroundGrass();
 
     ctx.save();
-    ctx.translate(viewWidth / 2 - camera.x, viewHeight / 2 - camera.y);
+    const shakeX = camera.shake > 0 ? (Math.random() - 0.5) * camera.shake : 0;
+    const shakeY = camera.shake > 0 ? (Math.random() - 0.5) * camera.shake : 0;
+    ctx.translate(viewWidth / 2 - camera.x + shakeX, viewHeight / 2 - camera.y + shakeY);
 
     drawTrack();
 
