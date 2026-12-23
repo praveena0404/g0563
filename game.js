@@ -193,6 +193,34 @@
     return { x: pt.x, y: pt.y, radius: 55 };
   });
 
+  // Moving barriers (sliding gates across the track)
+  const movingBarriers = [
+    { idx: 105, amp: 48, speed: 1.6, phase: 0, width: 54, x: 0, y: 0, angle: 0 },
+    { idx: 325, amp: 48, speed: 1.8, phase: 2.1, width: 54, x: 0, y: 0, angle: 0 },
+  ];
+
+  // Rotating road hazards (spinning blade hazards)
+  const rotatingHazards = [
+    { idx: 140, angle: 0, speed: 2.4, radius: 26 },
+    { idx: 280, angle: 1.0, speed: -2.6, radius: 26 },
+  ].map((rh) => {
+    const pt = trackPoints[rh.idx % trackPoints.length];
+    return { ...rh, x: pt.x, y: pt.y };
+  });
+
+  // Rival vehicles following the track
+  const rivals = [
+    { progress: 0.06, speed: 290, offset: -26, color: "#ef4444", x: 0, y: 0, angle: 0 },
+    { progress: 0.14, speed: 265, offset: 26, color: "#10b981", x: 0, y: 0, angle: 0 },
+  ];
+
+  // Changing track conditions
+  const trackConditions = [
+    { name: "DRY", gripMult: 1.0, dragMult: 1.0 },
+    { name: "WET", gripMult: 0.65, dragMult: 0.992 },
+    { name: "ICY", gripMult: 0.38, dragMult: 0.998 },
+  ];
+
   // Objective 1: Energy Targets
   const energyIndices = [25, 65, 115, 160, 210, 260, 315, 365];
   const energyTargets = energyIndices.map((idx, i) => {
@@ -375,14 +403,18 @@
     }
     nitro.wasActive = nitro.active;
 
+    // Changing track condition (cycles every 20 seconds)
+    const condIdx = Math.floor((now * 0.001) / 20) % trackConditions.length;
+    const condition = trackConditions[condIdx];
+
     // Physics parameters
     const boostMult = nitro.active ? 1.75 : 1;
     const maxBoostMult = nitro.active ? 1.45 : 1;
     const overheatMult = nitro.overheated ? 0.55 : 1;
     const engineForce = (onRoad ? 540 : 320) * boostMult * (nitro.overheated ? 0.6 : 1);
     const maxSpeed = (onRoad ? 620 : 310) * maxBoostMult * overheatMult;
-    const drag = onRoad ? (drifting ? 0.985 : 0.982) : 0.945;
-    const grip = drifting ? 3.2 : onRoad ? 8.5 : 5.0;
+    const drag = (onRoad ? (drifting ? 0.985 : 0.982) : 0.945) * condition.dragMult;
+    const grip = (drifting ? 3.2 : onRoad ? 8.5 : 5.0) * condition.gripMult;
 
     // Forward and lateral unit vectors
     const fx = Math.cos(car.angle);
@@ -476,6 +508,33 @@
       if (car.vx !== prevVx || car.vy !== prevVy) {
         score = Math.max(0, score - 50);
       }
+    }
+
+    // Update & collide with moving barriers
+    for (const mb of movingBarriers) {
+      const pt = trackPoints[mb.idx % trackPoints.length];
+      const offset = Math.sin(tSec * mb.speed + mb.phase) * mb.amp;
+      mb.x = pt.x + pt.nx * offset;
+      mb.y = pt.y + pt.ny * offset;
+      mb.angle = Math.atan2(pt.ty, pt.tx);
+      resolveCircleCollision(mb.x, mb.y, mb.width * 0.42);
+    }
+
+    // Update & collide with rotating road hazards
+    for (const rh of rotatingHazards) {
+      rh.angle += rh.speed * dt;
+      resolveCircleCollision(rh.x, rh.y, rh.radius * 0.8);
+    }
+
+    // Update & collide with rival vehicles
+    for (const rv of rivals) {
+      rv.progress = (rv.progress + (rv.speed * dt) / (trackPoints.length * 14)) % 1;
+      const idx = Math.floor(rv.progress * trackPoints.length) % trackPoints.length;
+      const pt = trackPoints[idx];
+      rv.x = pt.x + pt.nx * rv.offset;
+      rv.y = pt.y + pt.ny * rv.offset;
+      rv.angle = Math.atan2(pt.ty, pt.tx);
+      resolveCircleCollision(rv.x, rv.y, 18);
     }
 
     // Objective 1: Collect energy targets
@@ -616,10 +675,10 @@
       tipBannerEl.textContent = "Hold W / ↑ to accelerate. Alternate SHIFT (Boost) & cooling!";
     }
     if (onRoad) {
-      surfaceEl.textContent = "ASPHALT";
+      surfaceEl.textContent = `ASPHALT • ${condition.name}`;
       surfaceEl.classList.remove("offroad");
     } else {
-      surfaceEl.textContent = "OFF-ROAD";
+      surfaceEl.textContent = `OFF-ROAD • ${condition.name}`;
       surfaceEl.classList.add("offroad");
     }
   }
@@ -975,6 +1034,58 @@
       ctx.beginPath();
       ctx.arc(mo.x, mo.y, mo.radius * 0.65, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Moving barriers
+    for (const mb of movingBarriers) {
+      ctx.save();
+      ctx.translate(mb.x, mb.y);
+      ctx.rotate(mb.angle);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(-7, -mb.width / 2, 14, mb.width);
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(-7, -mb.width / 4, 14, mb.width / 2);
+      ctx.restore();
+    }
+
+    // Rotating road hazards
+    for (const rh of rotatingHazards) {
+      ctx.save();
+      ctx.translate(rh.x, rh.y);
+      ctx.rotate(rh.angle);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-rh.radius, 0);
+      ctx.lineTo(rh.radius, 0);
+      ctx.moveTo(0, -rh.radius);
+      ctx.lineTo(0, rh.radius);
+      ctx.stroke();
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Rival vehicles
+    for (const rv of rivals) {
+      ctx.save();
+      ctx.translate(rv.x, rv.y);
+      ctx.rotate(rv.angle + Math.PI / 2);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.roundRect(-10, -19, 24, 44, 6);
+      ctx.fill();
+      ctx.fillStyle = rv.color;
+      ctx.beginPath();
+      ctx.roundRect(-12, -22, 24, 44, 6);
+      ctx.fill();
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.roundRect(-8, -7, 16, 15, 3);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Skid marks
