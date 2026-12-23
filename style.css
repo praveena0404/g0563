@@ -107,6 +107,45 @@ body {
   border-color: rgba(245, 158, 11, 0.4);
 }
 
+.nitro-wrap {
+  margin-top: 10px;
+}
+
+.nitro-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.nitro-pct {
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
+.nitro-track {
+  width: 100%;
+  height: 7px;
+  background: rgba(15, 23, 42, 0.85);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.nitro-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8, #f97316);
+  border-radius: 999px;
+  transition: width 0.06s linear;
+}
+
+.nitro-fill.active {
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.85);
+}
+
 .hud-row {
   display: flex;
   justify-content: space-between;

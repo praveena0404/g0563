@@ -7,6 +7,8 @@
   const lapEl = document.getElementById("lapValue");
   const timeEl = document.getElementById("timeValue");
   const bestEl = document.getElementById("bestValue");
+  const nitroFillEl = document.getElementById("nitroFill");
+  const nitroPctEl = document.getElementById("nitroPct");
 
   // Resize canvas to match device pixel ratio for crisp rendering
   let viewWidth = window.innerWidth;
@@ -171,6 +173,12 @@
   const skidMarks = [];
   const particles = [];
 
+  // Nitro boost state
+  const nitro = {
+    charge: 100,
+    active: false,
+  };
+
   // Lap timing
   let lap = 1;
   let lapStartTime = performance.now();
@@ -255,13 +263,24 @@
       (keys["KeyD"] || keys["ArrowRight"] ? 1 : 0) -
       (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0);
     const drifting = Boolean(keys["Space"]);
+    const boostPressed = Boolean(keys["ShiftLeft"] || keys["ShiftRight"]);
 
     const trackInfo = getTrackInfo(car.x, car.y);
     const onRoad = trackInfo.dist <= ROAD_WIDTH * 0.5 + CURB_WIDTH * 0.5;
 
+    // Nitro boost activation & recharge
+    nitro.active = boostPressed && nitro.charge > 0 && accelInput >= 0;
+    if (nitro.active) {
+      nitro.charge = Math.max(0, nitro.charge - 35 * dt);
+    } else {
+      nitro.charge = Math.min(100, nitro.charge + 12 * dt);
+    }
+
     // Physics parameters
-    const engineForce = onRoad ? 540 : 320;
-    const maxSpeed = onRoad ? 620 : 310;
+    const boostMult = nitro.active ? 1.75 : 1;
+    const maxBoostMult = nitro.active ? 1.45 : 1;
+    const engineForce = (onRoad ? 540 : 320) * boostMult;
+    const maxSpeed = (onRoad ? 620 : 310) * maxBoostMult;
     const drag = onRoad ? (drifting ? 0.985 : 0.982) : 0.945;
     const grip = drifting ? 3.2 : onRoad ? 8.5 : 5.0;
 
@@ -369,6 +388,23 @@
       });
     }
 
+    // Nitro flame exhaust particles
+    if (nitro.active) {
+      const rearOffset = -car.height * 0.52;
+      for (let i = 0; i < 2; i++) {
+        particles.push({
+          x: car.x + nfx * rearOffset + (Math.random() - 0.5) * 8,
+          y: car.y + nfy * rearOffset + (Math.random() - 0.5) * 8,
+          vx: -nfx * (140 + Math.random() * 80) + (Math.random() - 0.5) * 30,
+          vy: -nfy * (140 + Math.random() * 80) + (Math.random() - 0.5) * 30,
+          life: 0.22,
+          maxLife: 0.22,
+          size: 4 + Math.random() * 5,
+          color: Math.random() > 0.4 ? "rgba(56, 189, 248," : "rgba(249, 115, 22,",
+        });
+      }
+    }
+
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.x += p.vx * dt;
@@ -403,6 +439,9 @@
     // Update HUD
     speedEl.textContent = String(Math.round(car.speed * 0.36));
     timeEl.textContent = formatTime(now - lapStartTime);
+    nitroFillEl.style.width = `${Math.round(nitro.charge)}%`;
+    nitroPctEl.textContent = `${Math.round(nitro.charge)}%`;
+    nitroFillEl.classList.toggle("active", nitro.active);
     if (onRoad) {
       surfaceEl.textContent = "ASPHALT";
       surfaceEl.classList.remove("offroad");
