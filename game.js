@@ -252,6 +252,7 @@
   const keys = {};
   window.addEventListener("keydown", (e) => {
     keys[e.code] = true;
+    initAudio();
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
       e.preventDefault();
     }
@@ -259,6 +260,74 @@
   window.addEventListener("keyup", (e) => {
     keys[e.code] = false;
   });
+
+  // --- Procedural Web Audio Synthesizer ---
+  let audioCtx = null;
+  let engineOsc = null;
+  let engineGain = null;
+
+  function initAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    audioCtx = new AudioCtx();
+
+    engineOsc = audioCtx.createOscillator();
+    engineOsc.type = "sawtooth";
+    engineOsc.frequency.value = 55;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 320;
+
+    engineGain = audioCtx.createGain();
+    engineGain.gain.value = 0.03;
+
+    engineOsc.connect(filter);
+    filter.connect(engineGain);
+    engineGain.connect(audioCtx.destination);
+    engineOsc.start();
+  }
+
+  function playTone(freqStart, freqEnd, duration, type = "sine", vol = 0.12) {
+    if (!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(
+      Math.max(20, freqEnd),
+      audioCtx.currentTime + duration
+    );
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  }
+
+  function playNitroSound() {
+    playTone(180, 520, 0.25, "sawtooth", 0.09);
+  }
+
+  function playOverheatWarning() {
+    playTone(680, 440, 0.18, "square", 0.1);
+  }
+
+  function playCollisionSound() {
+    playTone(130, 38, 0.16, "triangle", 0.18);
+  }
+
+  function playLevelCompleteSound() {
+    if (!audioCtx) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      setTimeout(() => playTone(freq, freq * 1.02, 0.22, "triangle", 0.1), i * 80);
+    });
+  }
 
   // --- Car State ---
   const startPt = trackPoints[0];
@@ -366,6 +435,7 @@
         car.vy *= 0.72;
         camera.shake = Math.min(12, Math.abs(vn) * 0.025);
         cleanDrivingTime = 0;
+        playCollisionSound();
       }
     }
   }
@@ -434,11 +504,13 @@
     if (nitro.active) {
       if (!nitro.wasActive) {
         nitro.heat = Math.min(100, nitro.heat + 12 * heatScale);
+        playNitroSound();
       }
       nitro.charge = Math.max(0, nitro.charge - 35 * dt);
       nitro.heat = Math.min(100, nitro.heat + 22 * heatScale * dt);
       if (nitro.heat >= 100) {
         nitro.overheated = true;
+        playOverheatWarning();
       }
     } else {
       const activeCoolingZones = championshipMode
@@ -454,8 +526,43 @@
       if (nitro.overheated && nitro.heat <= 40) {
         nitro.overheated = false;
       }
+      // Cooling animation particles when in a cooling zone
+      if (inCoolingZone && Math.random() < 0.55) {
+        particles.push({
+          x: car.x + (Math.random() - 0.5) * 28,
+          y: car.y + (Math.random() - 0.5) * 28,
+          vx: (Math.random() - 0.5) * 25,
+          vy: -20 - Math.random() * 25,
+          life: 0.4,
+          maxLife: 0.4,
+          size: 4 + Math.random() * 4,
+          color: "rgba(125, 211, 252,",
+        });
+      }
     }
     nitro.wasActive = nitro.active;
+
+    // Overheat steam particles
+    if (nitro.overheated && Math.random() < 0.45) {
+      particles.push({
+        x: car.x + (Math.random() - 0.5) * 14,
+        y: car.y + (Math.random() - 0.5) * 14,
+        vx: (Math.random() - 0.5) * 20,
+        vy: -25 - Math.random() * 20,
+        life: 0.45,
+        maxLife: 0.45,
+        size: 5 + Math.random() * 5,
+        color: "rgba(248, 113, 113,",
+      });
+    }
+
+    // Update engine sound pitch & volume
+    if (engineOsc && engineGain && audioCtx) {
+      const targetFreq = 50 + car.speed * 0.22 + (nitro.active ? 45 : 0);
+      engineOsc.frequency.setTargetAtTime(targetFreq, audioCtx.currentTime, 0.05);
+      const targetGain = 0.025 + Math.min(0.06, car.speed * 0.00008);
+      engineGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.05);
+    }
 
     // Changing track condition (cycles every 20 seconds)
     const condIdx = Math.floor((now * 0.001) / 20) % trackConditions.length;
@@ -714,6 +821,21 @@
       }
       const timeBonus = Math.round(timeRemaining * 15);
       score += 500 + timeBonus;
+      playLevelCompleteSound();
+      for (let i = 0; i < 24; i++) {
+        const ang = (Math.PI * 2 * i) / 24;
+        const spd = 80 + Math.random() * 120;
+        particles.push({
+          x: car.x,
+          y: car.y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 0.7,
+          maxLife: 0.7,
+          size: 4 + Math.random() * 4,
+          color: i % 2 === 0 ? "rgba(52, 211, 153," : "rgba(250, 204, 21,",
+        });
+      }
       lap += 1;
       level = Math.min(5, level + 1);
       if (level >= 3) championshipMode = true;
