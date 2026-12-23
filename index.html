@@ -96,11 +96,24 @@
         <span class="key">A D / ← →</span><span>Steer</span>
         <span class="key">SPACE</span><span>Drift</span>
         <span class="key">SHIFT</span><span>Nitro Boost</span>
+        <span class="key">P / ESC</span><span>Pause</span>
+        <span class="key">R</span><span>Restart</span>
         <span class="key">C</span><span>Championship</span>
       </div>
     </div>
 
-    <!-- Victory / Failure Overlay -->
+    <!-- Pause Overlay -->
+    <div class="end-overlay hidden" id="pauseOverlay">
+      <div class="end-card">
+        <div class="end-badge">PAUSED</div>
+        <h1 class="end-title">Race Paused</h1>
+        <p class="end-reason">Take a breather or restart the race.</p>
+        <button class="restart-btn" id="resumeBtn" style="margin-top: 16px;">Resume (P)</button>
+        <button class="restart-btn" id="pauseRestartBtn" style="margin-top: 10px; background: #334155; color: #f8fafc;">Restart (R)</button>
+      </div>
+    </div>
+
+    <!-- Victory / Level Complete / Failure Overlay -->
     <div class="end-overlay hidden" id="endOverlay">
       <div class="end-card">
         <div class="end-badge" id="endBadge">VICTORY</div>
@@ -112,10 +125,11 @@
             <span class="end-stat-val" id="endScore">0</span>
           </div>
           <div class="end-stat">
-            <span class="hud-label">LEVEL REACHED</span>
+            <span class="hud-label">LEVEL</span>
             <span class="end-stat-val" id="endLevel">1</span>
           </div>
         </div>
+        <button class="restart-btn hidden" id="nextLevelBtn" style="margin-bottom: 10px;">Next Level (N)</button>
         <button class="restart-btn" id="restartBtn">Race Again (R)</button>
       </div>
     </div>

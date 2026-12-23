@@ -22,6 +22,10 @@
   const endScoreEl = document.getElementById("endScore");
   const endLevelEl = document.getElementById("endLevel");
   const restartBtn = document.getElementById("restartBtn");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+  const pauseOverlayEl = document.getElementById("pauseOverlay");
+  const resumeBtn = document.getElementById("resumeBtn");
+  const pauseRestartBtn = document.getElementById("pauseRestartBtn");
   const nitroFillEl = document.getElementById("nitroFill");
   const nitroPctEl = document.getElementById("nitroPct");
   const heatFillEl = document.getElementById("heatFill");
@@ -378,17 +382,62 @@
   const MAX_COLLISIONS = 8;
   let collisions = 0;
   let hitCooldown = 0;
-  let gameState = "playing"; // "playing" | "victory" | "failed"
+  let unlockedLevel = Number(localStorage.getItem("apexUnlockedLevel") || 1);
+  let gameState = "playing"; // "playing" | "paused" | "level_complete" | "victory" | "failed"
 
   function triggerEndState(state, title, reason) {
     gameState = state;
     endOverlayEl.classList.remove("hidden");
-    endBadgeEl.textContent = state === "victory" ? "VICTORY" : "RACE FAILED";
-    endBadgeEl.classList.toggle("fail", state !== "victory");
+    endBadgeEl.textContent =
+      state === "victory"
+        ? "VICTORY"
+        : state === "level_complete"
+        ? "LEVEL COMPLETE"
+        : "RACE FAILED";
+    endBadgeEl.classList.toggle("fail", state === "failed");
     endTitleEl.textContent = title;
     endReasonEl.textContent = reason;
     endScoreEl.textContent = String(Math.floor(score));
     endLevelEl.textContent = String(level);
+    nextLevelBtn.classList.toggle("hidden", state !== "level_complete");
+  }
+
+  function startNextLevel() {
+    if (gameState !== "level_complete") return;
+    endOverlayEl.classList.add("hidden");
+    gameState = "playing";
+    lap += 1;
+    level = Math.min(5, level + 1);
+    unlockedLevel = Math.max(unlockedLevel, level);
+    localStorage.setItem("apexUnlockedLevel", String(unlockedLevel));
+    if (level >= 3) championshipMode = true;
+    lapEl.textContent = String(lap);
+    levelEl.textContent = championshipMode ? `${level} ★` : String(level);
+    timeRemaining = Math.max(35, 60 - (level - 1) * 5);
+    lapStartTime = performance.now();
+    passedHalfway = false;
+    car.x = startPt.x;
+    car.y = startPt.y;
+    car.vx = 0;
+    car.vy = 0;
+    car.angle = Math.atan2(startPt.ty, startPt.tx);
+    currentCheckpoint = 0;
+    checkpoints.forEach((cp) => (cp.reached = false));
+    checkpointEl.textContent = `0 / ${checkpoints.length}`;
+    energyCollected = 0;
+    energyTargets.forEach((et) => (et.collected = false));
+    energyEl.textContent = `0 / ${energyTargets.length}`;
+  }
+
+  function togglePause() {
+    if (gameState === "playing") {
+      gameState = "paused";
+      pauseOverlayEl.classList.remove("hidden");
+    } else if (gameState === "paused") {
+      gameState = "playing";
+      pauseOverlayEl.classList.add("hidden");
+      lastTime = performance.now();
+    }
   }
 
   function resetGame() {
@@ -423,8 +472,19 @@
   }
 
   restartBtn.addEventListener("click", resetGame);
+  nextLevelBtn.addEventListener("click", startNextLevel);
+  resumeBtn.addEventListener("click", togglePause);
+  pauseRestartBtn.addEventListener("click", () => {
+    pauseOverlayEl.classList.add("hidden");
+    resetGame();
+  });
   window.addEventListener("keydown", (e) => {
-    if (e.code === "KeyR" && gameState !== "playing") resetGame();
+    if (e.code === "KeyP" || e.code === "Escape") togglePause();
+    if (e.code === "KeyR") {
+      pauseOverlayEl.classList.add("hidden");
+      resetGame();
+    }
+    if (e.code === "KeyN" && gameState === "level_complete") startNextLevel();
   });
 
   window.addEventListener("keydown", (e) => {
@@ -916,21 +976,12 @@
         );
         return;
       }
-      lap += 1;
-      level += 1;
-      if (level >= 3) championshipMode = true;
-      lapEl.textContent = String(lap);
-      levelEl.textContent = championshipMode ? `${level} ★` : String(level);
-      lapStartTime = now;
-      timeRemaining = Math.max(35, 60 - (level - 1) * 5);
-
-      // Reset objectives for the next level
-      currentCheckpoint = 0;
-      checkpoints.forEach((cp) => (cp.reached = false));
-      checkpointEl.textContent = `0 / ${checkpoints.length}`;
-      energyCollected = 0;
-      energyTargets.forEach((et) => (et.collected = false));
-      energyEl.textContent = `0 / ${energyTargets.length}`;
+      triggerEndState(
+        "level_complete",
+        `Level ${level} Complete!`,
+        `Time Bonus: +${timeBonus} pts. Ready for Level ${level + 1}?`
+      );
+      return;
     }
 
     // Smooth camera follow with velocity look-ahead
