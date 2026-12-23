@@ -292,6 +292,8 @@
   let level = 1;
   let score = 0;
   let championshipMode = false;
+  let cleanDrivingTime = 0;
+  let peakHeatWithoutOverheat = 0;
   let lapStartTime = performance.now();
   let bestLapMs = null;
   let passedHalfway = false;
@@ -362,6 +364,7 @@
         car.vx *= 0.72;
         car.vy *= 0.72;
         camera.shake = Math.min(12, Math.abs(vn) * 0.025);
+        cleanDrivingTime = 0;
       }
     }
   }
@@ -664,9 +667,24 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    // Score accumulation (faster on asphalt)
+    // Score accumulation, clean driving & efficient heat-management bonuses
     if (car.speed > 20) {
       score += car.speed * dt * (onRoad ? 0.12 : 0.04);
+      cleanDrivingTime += dt;
+      if (cleanDrivingTime >= 10) {
+        cleanDrivingTime = 0;
+        score += 100;
+      }
+    }
+
+    if (!nitro.overheated) {
+      peakHeatWithoutOverheat = Math.max(peakHeatWithoutOverheat, nitro.heat);
+      if (peakHeatWithoutOverheat >= 50 && nitro.heat <= 25) {
+        score += 75;
+        peakHeatWithoutOverheat = 0;
+      }
+    } else {
+      peakHeatWithoutOverheat = 0;
     }
 
     // Lap & level progression
