@@ -11,6 +11,7 @@
   const bestEl = document.getElementById("bestValue");
   const progressFillEl = document.getElementById("progressFill");
   const progressPctEl = document.getElementById("progressPct");
+  const tipBannerEl = document.getElementById("tipBanner");
   const nitroFillEl = document.getElementById("nitroFill");
   const nitroPctEl = document.getElementById("nitroPct");
   const heatFillEl = document.getElementById("heatFill");
@@ -148,6 +149,27 @@
     { x: 260, y: -810, w: 340, h: 64, angle: 0 },
     { x: -220, y: -810, w: 280, h: 64, angle: 0 },
   ];
+
+  // Static road obstacles (traffic cones / barriers placed along the track)
+  const roadObstacles = [];
+  const obstaclePlacements = [
+    { idx: 42, offset: -48 },
+    { idx: 45, offset: -48 },
+    { idx: 95, offset: 52 },
+    { idx: 145, offset: -45 },
+    { idx: 195, offset: 48 },
+    { idx: 245, offset: 0 },
+    { idx: 300, offset: -50 },
+    { idx: 350, offset: 45 },
+  ];
+  for (const op of obstaclePlacements) {
+    const pt = trackPoints[op.idx % trackPoints.length];
+    roadObstacles.push({
+      x: pt.x + pt.nx * op.offset,
+      y: pt.y + pt.ny * op.offset,
+      radius: 13,
+    });
+  }
 
   // --- Input Handling ---
   const keys = {};
@@ -377,12 +399,15 @@
       car.vy *= -0.4;
     }
 
-    // Obstacle collision detection (trees & grandstands)
+    // Obstacle collision detection (trees, grandstands & static road obstacles)
     for (const t of trees) {
       resolveCircleCollision(t.x, t.y, t.radius * 0.65);
     }
     for (const g of grandstands) {
       resolveRectCollision(g.x, g.y, g.w, g.h);
+    }
+    for (const obs of roadObstacles) {
+      resolveCircleCollision(obs.x, obs.y, obs.radius);
     }
     car.speed = Math.hypot(car.vx, car.vy);
     camera.shake = Math.max(0, camera.shake - 30 * dt);
@@ -486,6 +511,20 @@
       : `${heatRounded}%`;
     heatPctEl.classList.toggle("overheated", nitro.overheated);
     heatFillEl.classList.toggle("hot", heatRounded >= 80 || nitro.overheated);
+
+    // Coaching tip: teach alternating between boosting and cooling
+    tipBannerEl.classList.remove("warn", "danger");
+    if (nitro.overheated) {
+      tipBannerEl.textContent = "OVERHEATED! Speed reduced — release SHIFT to cool down.";
+      tipBannerEl.classList.add("danger");
+    } else if (heatRounded >= 65) {
+      tipBannerEl.textContent = "Engine getting hot! Ease off SHIFT to cool before overheating.";
+      tipBannerEl.classList.add("warn");
+    } else if (nitro.active) {
+      tipBannerEl.textContent = "Nitro Boosting! Watch your HEAT meter and dodge road cones.";
+    } else {
+      tipBannerEl.textContent = "Hold W / ↑ to accelerate. Alternate SHIFT (Boost) & cooling!";
+    }
     if (onRoad) {
       surfaceEl.textContent = "ASPHALT";
       surfaceEl.classList.remove("offroad");
@@ -753,6 +792,29 @@
     ctx.translate(viewWidth / 2 - camera.x + shakeX, viewHeight / 2 - camera.y + shakeY);
 
     drawTrack();
+
+    // Static road obstacles (traffic cones)
+    for (const obs of roadObstacles) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.arc(obs.x + 3, obs.y + 4, obs.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#f97316";
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y, obs.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y, obs.radius * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#ea580c";
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y, obs.radius * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Skid marks
     for (const s of skidMarks) {
