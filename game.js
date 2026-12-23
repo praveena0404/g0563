@@ -297,8 +297,9 @@
     // Physics parameters
     const boostMult = nitro.active ? 1.75 : 1;
     const maxBoostMult = nitro.active ? 1.45 : 1;
-    const engineForce = (onRoad ? 540 : 320) * boostMult;
-    const maxSpeed = (onRoad ? 620 : 310) * maxBoostMult;
+    const overheatMult = nitro.overheated ? 0.55 : 1;
+    const engineForce = (onRoad ? 540 : 320) * boostMult * (nitro.overheated ? 0.6 : 1);
+    const maxSpeed = (onRoad ? 620 : 310) * maxBoostMult * overheatMult;
     const drag = onRoad ? (drifting ? 0.985 : 0.982) : 0.945;
     const grip = drifting ? 3.2 : onRoad ? 8.5 : 5.0;
 
