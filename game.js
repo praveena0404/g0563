@@ -311,16 +311,47 @@
     shake: 0,
   };
 
+  function carOverlapsCircle(cx, cy, r) {
+    const fx = Math.cos(car.angle);
+    const fy = Math.sin(car.angle);
+    const rx = -fy;
+    const ry = fx;
+    const dx = cx - car.x;
+    const dy = cy - car.y;
+    const localForward = dx * fx + dy * fy;
+    const localRight = dx * rx + dy * ry;
+    const halfH = car.height / 2;
+    const halfW = car.width / 2;
+    const clampedF = Math.max(-halfH, Math.min(halfH, localForward));
+    const clampedR = Math.max(-halfW, Math.min(halfW, localRight));
+    const distF = localForward - clampedF;
+    const distR = localRight - clampedR;
+    return distF * distF + distR * distR < r * r;
+  }
+
   function resolveCircleCollision(cx, cy, r) {
-    const carRadius = 18;
-    const dx = car.x - cx;
-    const dy = car.y - cy;
-    const dist = Math.hypot(dx, dy);
-    const minDist = carRadius + r;
-    if (dist < minDist && dist > 0.0001) {
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const overlap = minDist - dist;
+    const fx = Math.cos(car.angle);
+    const fy = Math.sin(car.angle);
+    const rx = -fy;
+    const ry = fx;
+    const dx = cx - car.x;
+    const dy = cy - car.y;
+    const localForward = dx * fx + dy * fy;
+    const localRight = dx * rx + dy * ry;
+    const halfH = car.height / 2;
+    const halfW = car.width / 2;
+    const clampedF = Math.max(-halfH, Math.min(halfH, localForward));
+    const clampedR = Math.max(-halfW, Math.min(halfW, localRight));
+    const closestX = car.x + fx * clampedF + rx * clampedR;
+    const closestY = car.y + fy * clampedF + ry * clampedR;
+
+    const sepX = closestX - cx;
+    const sepY = closestY - cy;
+    const dist = Math.hypot(sepX, sepY);
+    if (dist < r && dist > 0.0001) {
+      const nx = sepX / dist;
+      const ny = sepY / dist;
+      const overlap = r - dist;
       car.x += nx * overlap;
       car.y += ny * overlap;
 
@@ -558,9 +589,9 @@
       resolveCircleCollision(rv.x, rv.y, 18);
     }
 
-    // Objective 1: Collect energy targets
+    // Objective 1: Collect energy targets (accurate sprite OBB overlap)
     for (const et of energyTargets) {
-      if (!et.collected && Math.hypot(car.x - et.x, car.y - et.y) < 30) {
+      if (!et.collected && carOverlapsCircle(et.x, et.y, et.radius)) {
         et.collected = true;
         energyCollected += 1;
         score += 150;
