@@ -5,8 +5,12 @@
   const speedEl = document.getElementById("speedValue");
   const surfaceEl = document.getElementById("surfaceBadge");
   const lapEl = document.getElementById("lapValue");
+  const levelEl = document.getElementById("levelValue");
+  const scoreEl = document.getElementById("scoreValue");
   const timeEl = document.getElementById("timeValue");
   const bestEl = document.getElementById("bestValue");
+  const progressFillEl = document.getElementById("progressFill");
+  const progressPctEl = document.getElementById("progressPct");
   const nitroFillEl = document.getElementById("nitroFill");
   const nitroPctEl = document.getElementById("nitroPct");
   const heatFillEl = document.getElementById("heatFill");
@@ -184,8 +188,10 @@
     overheated: false,
   };
 
-  // Lap timing
+  // Lap, level & score
   let lap = 1;
+  let level = 1;
+  let score = 0;
   let lapStartTime = performance.now();
   let bestLapMs = null;
   let passedHalfway = false;
@@ -432,7 +438,12 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    // Lap detection
+    // Score accumulation (faster on asphalt)
+    if (car.speed > 20) {
+      score += car.speed * dt * (onRoad ? 0.12 : 0.04);
+    }
+
+    // Lap & level progression
     const progress = trackInfo.index / trackPoints.length;
     if (progress > 0.45 && progress < 0.65) {
       passedHalfway = true;
@@ -445,7 +456,10 @@
         bestEl.textContent = formatTime(bestLapMs);
       }
       lap += 1;
+      level += 1;
+      score += 500;
       lapEl.textContent = String(lap);
+      levelEl.textContent = String(level);
       lapStartTime = now;
     }
 
@@ -457,7 +471,11 @@
 
     // Update HUD
     speedEl.textContent = String(Math.round(car.speed * 0.36));
+    scoreEl.textContent = String(Math.floor(score));
     timeEl.textContent = formatTime(now - lapStartTime);
+    const progressPct = Math.round(progress * 100);
+    progressFillEl.style.width = `${progressPct}%`;
+    progressPctEl.textContent = `${progressPct}%`;
     nitroFillEl.style.width = `${Math.round(nitro.charge)}%`;
     nitroPctEl.textContent = `${Math.round(nitro.charge)}%`;
     nitroFillEl.classList.toggle("active", nitro.active);

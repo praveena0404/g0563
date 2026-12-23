@@ -38,8 +38,16 @@
       </div>
     </div>
 
-    <!-- Top-right HUD: Lap & Timer -->
+    <!-- Top-right HUD: Level, Score, Lap, Timer & Progress -->
     <div class="hud-panel hud-top-right">
+      <div class="hud-row">
+        <span class="hud-label">LEVEL</span>
+        <span class="hud-value" id="levelValue">1</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" id="scoreValue">0</span>
+      </div>
       <div class="hud-row">
         <span class="hud-label">LAP</span>
         <span class="hud-value" id="lapValue">1</span>
@@ -51,6 +59,15 @@
       <div class="hud-row">
         <span class="hud-label">BEST</span>
         <span class="hud-value" id="bestValue">--:--.-</span>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-header">
+          <span class="hud-label">FINISH</span>
+          <span class="progress-pct" id="progressPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
       </div>
     </div>
 
