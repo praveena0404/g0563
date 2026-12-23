@@ -385,6 +385,11 @@
     const boostPressed = Boolean(keys["ShiftLeft"] || keys["ShiftRight"]);
 
     const trackInfo = getTrackInfo(car.x, car.y);
+    const lvl = Math.min(5, level);
+    const speedScale = 1 + (lvl - 1) * 0.12;
+    const rivalScale = 1 + (lvl - 1) * 0.15;
+    const heatScale = 1 + (lvl - 1) * 0.18;
+    const obstacleSpeedScale = 1 + (lvl - 1) * 0.15;
     const activeRoadWidth = championshipMode ? 130 : ROAD_WIDTH;
     const onRoad = trackInfo.dist <= activeRoadWidth * 0.5 + CURB_WIDTH * 0.5;
 
@@ -393,10 +398,10 @@
       boostPressed && !nitro.overheated && nitro.charge > 0 && accelInput >= 0;
     if (nitro.active) {
       if (!nitro.wasActive) {
-        nitro.heat = Math.min(100, nitro.heat + (championshipMode ? 16 : 12));
+        nitro.heat = Math.min(100, nitro.heat + 12 * heatScale);
       }
       nitro.charge = Math.max(0, nitro.charge - 35 * dt);
-      nitro.heat = Math.min(100, nitro.heat + (championshipMode ? 28 : 22) * dt);
+      nitro.heat = Math.min(100, nitro.heat + 22 * heatScale * dt);
       if (nitro.heat >= 100) {
         nitro.overheated = true;
       }
@@ -425,8 +430,9 @@
     const boostMult = nitro.active ? 1.75 : 1;
     const maxBoostMult = nitro.active ? 1.45 : 1;
     const overheatMult = nitro.overheated ? 0.55 : 1;
-    const engineForce = (onRoad ? 540 : 320) * boostMult * (nitro.overheated ? 0.6 : 1);
-    const maxSpeed = (onRoad ? 620 : 310) * maxBoostMult * overheatMult;
+    const engineForce =
+      (onRoad ? 540 : 320) * speedScale * boostMult * (nitro.overheated ? 0.6 : 1);
+    const maxSpeed = (onRoad ? 620 : 310) * speedScale * maxBoostMult * overheatMult;
     const drag = (onRoad ? (drifting ? 0.985 : 0.982) : 0.945) * condition.dragMult;
     const grip = (drifting ? 3.2 : onRoad ? 8.5 : 5.0) * condition.gripMult;
 
@@ -513,7 +519,7 @@
     const tSec = now * 0.001;
     for (const mo of movingObstacles) {
       const pt = trackPoints[mo.idx % trackPoints.length];
-      const offset = Math.sin(tSec * mo.speed + mo.phase) * mo.amp;
+      const offset = Math.sin(tSec * mo.speed * obstacleSpeedScale + mo.phase) * mo.amp;
       mo.x = pt.x + pt.nx * offset;
       mo.y = pt.y + pt.ny * offset;
       const prevVx = car.vx;
@@ -527,7 +533,7 @@
     // Update & collide with moving barriers
     for (const mb of movingBarriers) {
       const pt = trackPoints[mb.idx % trackPoints.length];
-      const offset = Math.sin(tSec * mb.speed + mb.phase) * mb.amp;
+      const offset = Math.sin(tSec * mb.speed * obstacleSpeedScale + mb.phase) * mb.amp;
       mb.x = pt.x + pt.nx * offset;
       mb.y = pt.y + pt.ny * offset;
       mb.angle = Math.atan2(pt.ty, pt.tx);
@@ -536,15 +542,14 @@
 
     // Update & collide with rotating road hazards
     for (const rh of rotatingHazards) {
-      rh.angle += rh.speed * dt;
+      rh.angle += rh.speed * obstacleSpeedScale * dt;
       resolveCircleCollision(rh.x, rh.y, rh.radius * 0.8);
     }
 
     // Update & collide with rival vehicles
-    const rivalSpeedMult = championshipMode ? 1.35 : 1;
     for (const rv of rivals) {
       rv.progress =
-        (rv.progress + (rv.speed * rivalSpeedMult * dt) / (trackPoints.length * 14)) % 1;
+        (rv.progress + (rv.speed * rivalScale * dt) / (trackPoints.length * 14)) % 1;
       const idx = Math.floor(rv.progress * trackPoints.length) % trackPoints.length;
       const pt = trackPoints[idx];
       rv.x = pt.x + pt.nx * rv.offset;
