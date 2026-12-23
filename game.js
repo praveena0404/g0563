@@ -1,0 +1,633 @@
+(() => {
+  const canvas = document.getElementById("raceCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const speedEl = document.getElementById("speedValue");
+  const surfaceEl = document.getElementById("surfaceBadge");
+  const lapEl = document.getElementById("lapValue");
+  const timeEl = document.getElementById("timeValue");
+  const bestEl = document.getElementById("bestValue");
+
+  // Resize canvas to match device pixel ratio for crisp rendering
+  let viewWidth = window.innerWidth;
+  let viewHeight = window.innerHeight;
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewWidth = window.innerWidth;
+    viewHeight = window.innerHeight;
+    canvas.width = Math.floor(viewWidth * dpr);
+    canvas.height = Math.floor(viewHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // --- Track Definition (Closed Catmull-Rom Spline) ---
+  const controlPoints = [
+    { x: 0, y: -620 },
+    { x: 680, y: -620 },
+    { x: 1150, y: -320 },
+    { x: 1220, y: 220 },
+    { x: 850, y: 650 },
+    { x: 250, y: 520 },
+    { x: -180, y: 780 },
+    { x: -820, y: 680 },
+    { x: -1160, y: 220 },
+    { x: -1020, y: -380 },
+    { x: -520, y: -620 },
+  ];
+
+  const ROAD_WIDTH = 210;
+  const CURB_WIDTH = 16;
+
+  function catmullRom(p0, p1, p2, p3, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return {
+      x:
+        0.5 *
+        (2 * p1.x +
+          (-p0.x + p2.x) * t +
+          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+      y:
+        0.5 *
+        (2 * p1.y +
+          (-p0.y + p2.y) * t +
+          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+    };
+  }
+
+  // Sample dense track points with normals
+  const trackPoints = [];
+  const SEGMENTS_PER_CP = 36;
+  const n = controlPoints.length;
+  for (let i = 0; i < n; i++) {
+    const p0 = controlPoints[(i - 1 + n) % n];
+    const p1 = controlPoints[i];
+    const p2 = controlPoints[(i + 1) % n];
+    const p3 = controlPoints[(i + 2) % n];
+    for (let s = 0; s < SEGMENTS_PER_CP; s++) {
+      const t = s / SEGMENTS_PER_CP;
+      trackPoints.push(catmullRom(p0, p1, p2, p3, t));
+    }
+  }
+
+  // Compute tangents & normals for each track point
+  for (let i = 0; i < trackPoints.length; i++) {
+    const prev = trackPoints[(i - 1 + trackPoints.length) % trackPoints.length];
+    const next = trackPoints[(i + 1) % trackPoints.length];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy) || 1;
+    trackPoints[i].tx = dx / len;
+    trackPoints[i].ty = dy / len;
+    trackPoints[i].nx = -dy / len;
+    trackPoints[i].ny = dx / len;
+  }
+
+  // Helper: distance from point to nearest track centerline
+  function getTrackInfo(x, y) {
+    let minDistSq = Infinity;
+    let nearestIdx = 0;
+    for (let i = 0; i < trackPoints.length; i++) {
+      const pt = trackPoints[i];
+      const dx = x - pt.x;
+      const dy = y - pt.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < minDistSq) {
+        minDistSq = dSq;
+        nearestIdx = i;
+      }
+    }
+    return {
+      dist: Math.sqrt(minDistSq),
+      index: nearestIdx,
+      point: trackPoints[nearestIdx],
+    };
+  }
+
+  // --- Scenery Generation (Trees, Grandstands, Tire Barriers) ---
+  const trees = [];
+  const seededRandom = (seed) => {
+    let s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  };
+  const rand = seededRandom(4207);
+
+  for (let i = 0; i < 240; i++) {
+    const tx = (rand() - 0.5) * 3400;
+    const ty = (rand() - 0.5) * 2400;
+    const info = getTrackInfo(tx, ty);
+    if (info.dist > ROAD_WIDTH * 0.5 + CURB_WIDTH + 65) {
+      trees.push({
+        x: tx,
+        y: ty,
+        radius: 18 + rand() * 22,
+        hue: 105 + rand() * 28,
+        light: 24 + rand() * 14,
+      });
+    }
+  }
+
+  // Grandstands near start/finish straight
+  const grandstands = [
+    { x: 260, y: -810, w: 340, h: 64, angle: 0 },
+    { x: -220, y: -810, w: 280, h: 64, angle: 0 },
+  ];
+
+  // --- Input Handling ---
+  const keys = {};
+  window.addEventListener("keydown", (e) => {
+    keys[e.code] = true;
+    if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+      e.preventDefault();
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
+  });
+
+  // --- Car State ---
+  const startPt = trackPoints[0];
+  const car = {
+    x: startPt.x,
+    y: startPt.y,
+    angle: Math.atan2(startPt.ty, startPt.tx),
+    vx: 0,
+    vy: 0,
+    speed: 0,
+    steerAngle: 0,
+    width: 24,
+    height: 46,
+  };
+
+  // Skid marks & particles
+  const skidMarks = [];
+  const particles = [];
+
+  // Lap timing
+  let lap = 1;
+  let lapStartTime = performance.now();
+  let bestLapMs = null;
+  let passedHalfway = false;
+
+  // Camera state
+  const camera = {
+    x: car.x,
+    y: car.y,
+  };
+
+  function formatTime(ms) {
+    const totalSec = ms / 1000;
+    const mins = Math.floor(totalSec / 60);
+    const secs = Math.floor(totalSec % 60);
+    const tenths = Math.floor((ms % 1000) / 100);
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${tenths}`;
+  }
+
+  // --- Update Loop ---
+  let lastTime = performance.now();
+  function update(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+
+    const accelInput =
+      (keys["KeyW"] || keys["ArrowUp"] ? 1 : 0) -
+      (keys["KeyS"] || keys["ArrowDown"] ? 1 : 0);
+    const steerInput =
+      (keys["KeyD"] || keys["ArrowRight"] ? 1 : 0) -
+      (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0);
+    const drifting = Boolean(keys["Space"]);
+
+    const trackInfo = getTrackInfo(car.x, car.y);
+    const onRoad = trackInfo.dist <= ROAD_WIDTH * 0.5 + CURB_WIDTH * 0.5;
+
+    // Physics parameters
+    const engineForce = onRoad ? 540 : 320;
+    const maxSpeed = onRoad ? 620 : 310;
+    const drag = onRoad ? (drifting ? 0.985 : 0.982) : 0.945;
+    const grip = drifting ? 3.2 : onRoad ? 8.5 : 5.0;
+
+    // Forward and lateral unit vectors
+    const fx = Math.cos(car.angle);
+    const fy = Math.sin(car.angle);
+    const rx = -fy;
+    const ry = fx;
+
+    // Decompose velocity into forward & lateral
+    let forwardVel = car.vx * fx + car.vy * fy;
+    let lateralVel = car.vx * rx + car.vy * ry;
+
+    // Apply acceleration / braking
+    if (accelInput > 0) {
+      forwardVel += engineForce * dt;
+    } else if (accelInput < 0) {
+      forwardVel -= engineForce * 0.85 * dt;
+    }
+
+    // Clamp forward speed
+    forwardVel = Math.max(-maxSpeed * 0.4, Math.min(maxSpeed, forwardVel));
+
+    // Steering (stronger when moving)
+    const speedFactor = Math.min(Math.abs(forwardVel) / 140, 1);
+    const reverseSign = forwardVel >= -10 ? 1 : -1;
+    const turnRate = (drifting ? 3.3 : 2.6) * speedFactor * reverseSign;
+    car.angle += steerInput * turnRate * dt;
+    car.steerAngle = steerInput * 0.42;
+
+    // Dampen lateral velocity (tire grip)
+    lateralVel *= Math.exp(-grip * dt);
+
+    // Reconstruct world velocity
+    const nfx = Math.cos(car.angle);
+    const nfy = Math.sin(car.angle);
+    const nrx = -nfy;
+    const nry = nfx;
+
+    car.vx = (nfx * forwardVel + nrx * lateralVel) * Math.pow(drag, dt * 60);
+    car.vy = (nfy * forwardVel + nry * lateralVel) * Math.pow(drag, dt * 60);
+
+    car.x += car.vx * dt;
+    car.y += car.vy * dt;
+    car.speed = Math.hypot(car.vx, car.vy);
+
+    // World boundary soft containment
+    const WORLD_LIMIT_X = 1650;
+    const WORLD_LIMIT_Y = 1150;
+    if (car.x < -WORLD_LIMIT_X) {
+      car.x = -WORLD_LIMIT_X;
+      car.vx *= -0.4;
+    } else if (car.x > WORLD_LIMIT_X) {
+      car.x = WORLD_LIMIT_X;
+      car.vx *= -0.4;
+    }
+    if (car.y < -WORLD_LIMIT_Y) {
+      car.y = -WORLD_LIMIT_Y;
+      car.vy *= -0.4;
+    } else if (car.y > WORLD_LIMIT_Y) {
+      car.y = WORLD_LIMIT_Y;
+      car.vy *= -0.4;
+    }
+
+    // Skid marks & dust particles
+    if ((drifting && car.speed > 130) || (!onRoad && car.speed > 120)) {
+      const rearOffset = -car.height * 0.36;
+      const wheelSpread = car.width * 0.38;
+      for (const side of [-1, 1]) {
+        skidMarks.push({
+          x: car.x + nfx * rearOffset + nrx * wheelSpread * side,
+          y: car.y + nfy * rearOffset + nry * wheelSpread * side,
+          alpha: onRoad ? 0.38 : 0.25,
+          color: onRoad ? "#0f172a" : "#78350f",
+        });
+      }
+      if (skidMarks.length > 500) skidMarks.splice(0, 2);
+
+      particles.push({
+        x: car.x + nfx * rearOffset + (Math.random() - 0.5) * 14,
+        y: car.y + nfy * rearOffset + (Math.random() - 0.5) * 14,
+        vx: (Math.random() - 0.5) * 35,
+        vy: (Math.random() - 0.5) * 35,
+        life: 0.45,
+        maxLife: 0.45,
+        size: 5 + Math.random() * 6,
+        color: onRoad ? "rgba(226, 232, 240," : "rgba(180, 130, 70,",
+      });
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Lap detection
+    const progress = trackInfo.index / trackPoints.length;
+    if (progress > 0.45 && progress < 0.65) {
+      passedHalfway = true;
+    }
+    if (passedHalfway && progress < 0.08) {
+      passedHalfway = false;
+      const lapTime = now - lapStartTime;
+      if (bestLapMs === null || lapTime < bestLapMs) {
+        bestLapMs = lapTime;
+        bestEl.textContent = formatTime(bestLapMs);
+      }
+      lap += 1;
+      lapEl.textContent = String(lap);
+      lapStartTime = now;
+    }
+
+    // Smooth camera follow with velocity look-ahead
+    const targetCamX = car.x + car.vx * 0.22;
+    const targetCamY = car.y + car.vy * 0.22;
+    camera.x += (targetCamX - camera.x) * (1 - Math.exp(-7 * dt));
+    camera.y += (targetCamY - camera.y) * (1 - Math.exp(-7 * dt));
+
+    // Update HUD
+    speedEl.textContent = String(Math.round(car.speed * 0.36));
+    timeEl.textContent = formatTime(now - lapStartTime);
+    if (onRoad) {
+      surfaceEl.textContent = "ASPHALT";
+      surfaceEl.classList.remove("offroad");
+    } else {
+      surfaceEl.textContent = "OFF-ROAD";
+      surfaceEl.classList.add("offroad");
+    }
+  }
+
+  // --- Rendering ---
+  function drawBackgroundGrass() {
+    const grad = ctx.createLinearGradient(0, 0, 0, viewHeight);
+    grad.addColorStop(0, "#1d4d2b");
+    grad.addColorStop(1, "#163d22");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+    // Subtle mowed-grass grid pattern in world space
+    ctx.save();
+    ctx.translate(viewWidth / 2 - camera.x, viewHeight / 2 - camera.y);
+    const step = 120;
+    const startX = Math.floor((camera.x - viewWidth / 2) / step) * step;
+    const endX = camera.x + viewWidth / 2 + step;
+    const startY = Math.floor((camera.y - viewHeight / 2) / step) * step;
+    const endY = camera.y + viewHeight / 2 + step;
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
+    for (let gx = startX; gx < endX; gx += step * 2) {
+      ctx.fillRect(gx, startY, step, endY - startY);
+    }
+    ctx.restore();
+  }
+
+  function traceTrackPath() {
+    ctx.beginPath();
+    ctx.moveTo(trackPoints[0].x, trackPoints[0].y);
+    for (let i = 1; i < trackPoints.length; i++) {
+      ctx.lineTo(trackPoints[i].x, trackPoints[i].y);
+    }
+    ctx.closePath();
+  }
+
+  function drawTrack() {
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // Outer gravel/shoulder
+    traceTrackPath();
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = ROAD_WIDTH + CURB_WIDTH * 2 + 18;
+    ctx.stroke();
+
+    // Red & white racing curbs
+    traceTrackPath();
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = ROAD_WIDTH + CURB_WIDTH * 2;
+    ctx.stroke();
+
+    traceTrackPath();
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = ROAD_WIDTH + CURB_WIDTH * 2;
+    ctx.setLineDash([28, 28]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Main asphalt road
+    traceTrackPath();
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = ROAD_WIDTH;
+    ctx.stroke();
+
+    // Inner asphalt racing groove
+    traceTrackPath();
+    ctx.strokeStyle = "#263347";
+    ctx.lineWidth = ROAD_WIDTH * 0.65;
+    ctx.stroke();
+
+    // Dashed center line
+    traceTrackPath();
+    ctx.strokeStyle = "rgba(248, 250, 252, 0.45)";
+    ctx.lineWidth = 4;
+    ctx.setLineDash([26, 28]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Start/Finish checkered line
+    const p0 = trackPoints[0];
+    ctx.save();
+    ctx.translate(p0.x, p0.y);
+    ctx.rotate(Math.atan2(p0.ty, p0.tx));
+    const rows = 2;
+    const cols = 12;
+    const cellW = 12;
+    const cellH = ROAD_WIDTH / cols;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? "#f8fafc" : "#0f172a";
+        ctx.fillRect(
+          (r - rows / 2) * cellW,
+          -ROAD_WIDTH / 2 + c * cellH,
+          cellW,
+          cellH
+        );
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawScenery() {
+    // Grandstands
+    for (const g of grandstands) {
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.rotate(g.angle);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.fillRect(-g.w / 2 + 6, -g.h / 2 + 8, g.w, g.h);
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(-g.w / 2, -g.h / 2, g.w, g.h);
+      // Bleacher rows
+      for (let r = 0; r < 4; r++) {
+        ctx.fillStyle = r % 2 === 0 ? "#64748b" : "#94a3b8";
+        ctx.fillRect(-g.w / 2 + 8, -g.h / 2 + 8 + r * 13, g.w - 16, 7);
+      }
+      ctx.restore();
+    }
+
+    // Trees
+    for (const t of trees) {
+      // Shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+      ctx.beginPath();
+      ctx.arc(t.x + 6, t.y + 8, t.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Foliage
+      ctx.fillStyle = `hsl(${t.hue}, 48%, ${t.light}%)`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Highlight
+      ctx.fillStyle = `hsl(${t.hue}, 52%, ${t.light + 10}%)`;
+      ctx.beginPath();
+      ctx.arc(t.x - t.radius * 0.25, t.y - t.radius * 0.25, t.radius * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawCar() {
+    ctx.save();
+    ctx.translate(car.x, car.y);
+    ctx.rotate(car.angle + Math.PI / 2);
+
+    const w = car.width;
+    const h = car.height;
+
+    // Car shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.beginPath();
+    ctx.roundRect(-w / 2 + 4, -h / 2 + 5, w, h, 7);
+    ctx.fill();
+
+    // Wheels (front wheels steer)
+    const wheelW = 5;
+    const wheelH = 11;
+    const wheelPositions = [
+      { x: -w / 2 - 2, y: -h * 0.28, front: true },
+      { x: w / 2 - 3, y: -h * 0.28, front: true },
+      { x: -w / 2 - 2, y: h * 0.25, front: false },
+      { x: w / 2 - 3, y: h * 0.25, front: false },
+    ];
+    for (const wp of wheelPositions) {
+      ctx.save();
+      ctx.translate(wp.x + wheelW / 2, wp.y);
+      if (wp.front) ctx.rotate(car.steerAngle);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(-wheelW / 2, -wheelH / 2, wheelW, wheelH);
+      ctx.restore();
+    }
+
+    // Main aerodynamic body
+    const bodyGrad = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    bodyGrad.addColorStop(0, "#0284c7");
+    bodyGrad.addColorStop(0.5, "#38bdf8");
+    bodyGrad.addColorStop(1, "#0284c7");
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, 7);
+    ctx.fill();
+
+    // Racing stripe
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(-2.5, -h / 2 + 2, 5, h - 4);
+
+    // Cockpit / windshield
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.34, -h * 0.16, w * 0.68, h * 0.34, 4);
+    ctx.fill();
+
+    // Rear spoiler
+    ctx.fillStyle = "#0369a1";
+    ctx.fillRect(-w / 2 - 1, h / 2 - 6, w + 2, 5);
+
+    // Headlights
+    ctx.fillStyle = "#fef08a";
+    ctx.fillRect(-w * 0.36, -h / 2 + 1, 5, 3);
+    ctx.fillRect(w * 0.36 - 5, -h / 2 + 1, 5, 3);
+
+    // Taillights
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(-w * 0.36, h / 2 - 3, 5, 2.5);
+    ctx.fillRect(w * 0.36 - 5, h / 2 - 3, 5, 2.5);
+
+    ctx.restore();
+  }
+
+  function drawMinimap() {
+    const mapSize = 150;
+    const pad = 18;
+    const mx = viewWidth - mapSize - pad;
+    const my = viewHeight - mapSize - pad;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(mx, my, mapSize, mapSize, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    const scale = 0.048;
+    const cx = mx + mapSize / 2;
+    const cy = my + mapSize / 2;
+
+    ctx.beginPath();
+    for (let i = 0; i < trackPoints.length; i++) {
+      const px = cx + trackPoints[i].x * scale;
+      const py = cy + trackPoints[i].y * scale;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    // Car dot
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(cx + car.x * scale, cy + car.y * scale, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function render() {
+    drawBackgroundGrass();
+
+    ctx.save();
+    ctx.translate(viewWidth / 2 - camera.x, viewHeight / 2 - camera.y);
+
+    drawTrack();
+
+    // Skid marks
+    for (const s of skidMarks) {
+      ctx.fillStyle = s.color;
+      ctx.globalAlpha = s.alpha;
+      ctx.fillRect(s.x - 2, s.y - 2, 4, 4);
+    }
+    ctx.globalAlpha = 1;
+
+    // Particles
+    for (const p of particles) {
+      const alpha = (p.life / p.maxLife) * 0.5;
+      ctx.fillStyle = `${p.color} ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawCar();
+    drawScenery();
+
+    ctx.restore();
+
+    drawMinimap();
+  }
+
+  function loop(now) {
+    update(now);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();

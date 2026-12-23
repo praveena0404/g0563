@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apex Circuit — 2D Racing Environment</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="game-shell">
+    <canvas id="raceCanvas"></canvas>
+
+    <!-- Top-left HUD: Speed & Gear -->
+    <div class="hud-panel hud-top-left">
+      <div class="hud-label">SPEED</div>
+      <div class="hud-speed">
+        <span id="speedValue">0</span>
+        <span class="hud-unit">KM/H</span>
+      </div>
+      <div class="surface-badge" id="surfaceBadge">ASPHALT</div>
+    </div>
+
+    <!-- Top-right HUD: Lap & Timer -->
+    <div class="hud-panel hud-top-right">
+      <div class="hud-row">
+        <span class="hud-label">LAP</span>
+        <span class="hud-value" id="lapValue">1</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-label">TIME</span>
+        <span class="hud-value" id="timeValue">00:00.0</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-label">BEST</span>
+        <span class="hud-value" id="bestValue">--:--.-</span>
+      </div>
+    </div>
+
+    <!-- Bottom-left HUD: Controls -->
+    <div class="hud-panel hud-bottom-left">
+      <div class="controls-grid">
+        <span class="key">W / ↑</span><span>Accelerate</span>
+        <span class="key">S / ↓</span><span>Brake / Reverse</span>
+        <span class="key">A D / ← →</span><span>Steer</span>
+        <span class="key">SPACE</span><span>Drift</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
