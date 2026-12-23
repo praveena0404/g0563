@@ -9,6 +9,8 @@
   const bestEl = document.getElementById("bestValue");
   const nitroFillEl = document.getElementById("nitroFill");
   const nitroPctEl = document.getElementById("nitroPct");
+  const heatFillEl = document.getElementById("heatFill");
+  const heatPctEl = document.getElementById("heatPct");
 
   // Resize canvas to match device pixel ratio for crisp rendering
   let viewWidth = window.innerWidth;
@@ -173,10 +175,12 @@
   const skidMarks = [];
   const particles = [];
 
-  // Nitro boost state
+  // Nitro boost & engine heat state
   const nitro = {
     charge: 100,
     active: false,
+    wasActive: false,
+    heat: 0,
   };
 
   // Lap timing
@@ -268,13 +272,19 @@
     const trackInfo = getTrackInfo(car.x, car.y);
     const onRoad = trackInfo.dist <= ROAD_WIDTH * 0.5 + CURB_WIDTH * 0.5;
 
-    // Nitro boost activation & recharge
+    // Nitro boost activation, recharge & engine heat
     nitro.active = boostPressed && nitro.charge > 0 && accelInput >= 0;
     if (nitro.active) {
+      if (!nitro.wasActive) {
+        nitro.heat = Math.min(100, nitro.heat + 12);
+      }
       nitro.charge = Math.max(0, nitro.charge - 35 * dt);
+      nitro.heat = Math.min(100, nitro.heat + 22 * dt);
     } else {
       nitro.charge = Math.min(100, nitro.charge + 12 * dt);
+      nitro.heat = Math.max(0, nitro.heat - 14 * dt);
     }
+    nitro.wasActive = nitro.active;
 
     // Physics parameters
     const boostMult = nitro.active ? 1.75 : 1;
@@ -442,6 +452,10 @@
     nitroFillEl.style.width = `${Math.round(nitro.charge)}%`;
     nitroPctEl.textContent = `${Math.round(nitro.charge)}%`;
     nitroFillEl.classList.toggle("active", nitro.active);
+    const heatRounded = Math.round(nitro.heat);
+    heatFillEl.style.width = `${heatRounded}%`;
+    heatPctEl.textContent = `${heatRounded}%`;
+    heatFillEl.classList.toggle("hot", heatRounded >= 80);
     if (onRoad) {
       surfaceEl.textContent = "ASPHALT";
       surfaceEl.classList.remove("offroad");
