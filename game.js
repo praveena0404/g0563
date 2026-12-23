@@ -11,9 +11,17 @@
   const scoreEl = document.getElementById("scoreValue");
   const timeEl = document.getElementById("timeValue");
   const bestEl = document.getElementById("bestValue");
+  const hitsEl = document.getElementById("hitsValue");
   const progressFillEl = document.getElementById("progressFill");
   const progressPctEl = document.getElementById("progressPct");
   const tipBannerEl = document.getElementById("tipBanner");
+  const endOverlayEl = document.getElementById("endOverlay");
+  const endBadgeEl = document.getElementById("endBadge");
+  const endTitleEl = document.getElementById("endTitle");
+  const endReasonEl = document.getElementById("endReason");
+  const endScoreEl = document.getElementById("endScore");
+  const endLevelEl = document.getElementById("endLevel");
+  const restartBtn = document.getElementById("restartBtn");
   const nitroFillEl = document.getElementById("nitroFill");
   const nitroPctEl = document.getElementById("nitroPct");
   const heatFillEl = document.getElementById("heatFill");
@@ -367,6 +375,57 @@
   let timeRemaining = 60;
   let bestLapMs = null;
   let passedHalfway = false;
+  const MAX_COLLISIONS = 8;
+  let collisions = 0;
+  let hitCooldown = 0;
+  let gameState = "playing"; // "playing" | "victory" | "failed"
+
+  function triggerEndState(state, title, reason) {
+    gameState = state;
+    endOverlayEl.classList.remove("hidden");
+    endBadgeEl.textContent = state === "victory" ? "VICTORY" : "RACE FAILED";
+    endBadgeEl.classList.toggle("fail", state !== "victory");
+    endTitleEl.textContent = title;
+    endReasonEl.textContent = reason;
+    endScoreEl.textContent = String(Math.floor(score));
+    endLevelEl.textContent = String(level);
+  }
+
+  function resetGame() {
+    gameState = "playing";
+    endOverlayEl.classList.add("hidden");
+    lap = 1;
+    level = 1;
+    score = 0;
+    championshipMode = false;
+    collisions = 0;
+    hitCooldown = 0;
+    timeRemaining = 60;
+    passedHalfway = false;
+    lapStartTime = performance.now();
+    nitro.charge = 100;
+    nitro.heat = 0;
+    nitro.overheated = false;
+    car.x = startPt.x;
+    car.y = startPt.y;
+    car.vx = 0;
+    car.vy = 0;
+    car.angle = Math.atan2(startPt.ty, startPt.tx);
+    currentCheckpoint = 0;
+    checkpoints.forEach((cp) => (cp.reached = false));
+    energyCollected = 0;
+    energyTargets.forEach((et) => (et.collected = false));
+    lapEl.textContent = "1";
+    levelEl.textContent = "1";
+    hitsEl.textContent = `0 / ${MAX_COLLISIONS}`;
+    checkpointEl.textContent = `0 / ${checkpoints.length}`;
+    energyEl.textContent = `0 / ${energyTargets.length}`;
+  }
+
+  restartBtn.addEventListener("click", resetGame);
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyR" && gameState !== "playing") resetGame();
+  });
 
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyC") {
@@ -436,6 +495,18 @@
         camera.shake = Math.min(12, Math.abs(vn) * 0.025);
         cleanDrivingTime = 0;
         playCollisionSound();
+        if (hitCooldown <= 0 && gameState === "playing") {
+          collisions += 1;
+          hitCooldown = 0.45;
+          hitsEl.textContent = `${collisions} / ${MAX_COLLISIONS}`;
+          if (collisions >= MAX_COLLISIONS) {
+            triggerEndState(
+              "failed",
+              "Vehicle Wrecked!",
+              `You exceeded the ${MAX_COLLISIONS}-collision limit.`
+            );
+          }
+        }
       }
     }
   }
@@ -479,6 +550,8 @@
   function update(now) {
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
+    if (gameState !== "playing") return;
+    hitCooldown = Math.max(0, hitCooldown - dt);
 
     const accelInput =
       (keys["KeyW"] || keys["ArrowUp"] ? 1 : 0) -
@@ -798,13 +871,12 @@
     // Countdown timer
     timeRemaining = Math.max(0, timeRemaining - dt);
     if (timeRemaining <= 0) {
-      // Time expired: reset current level timer & checkpoints
-      timeRemaining = Math.max(35, 60 - (Math.min(5, level) - 1) * 5);
-      lapStartTime = now;
-      passedHalfway = false;
-      currentCheckpoint = 0;
-      checkpoints.forEach((cp) => (cp.reached = false));
-      checkpointEl.textContent = `0 / ${checkpoints.length}`;
+      triggerEndState(
+        "failed",
+        "Time Expired!",
+        "You ran out of time before reaching the finish line."
+      );
+      return;
     }
 
     // Finish-line detection, level completion & time-based bonus
@@ -836,8 +908,16 @@
           color: i % 2 === 0 ? "rgba(52, 211, 153," : "rgba(250, 204, 21,",
         });
       }
+      if (level >= 5) {
+        triggerEndState(
+          "victory",
+          "Championship Victory!",
+          "You completed all 5 levels with skill and thermal control!"
+        );
+        return;
+      }
       lap += 1;
-      level = Math.min(5, level + 1);
+      level += 1;
       if (level >= 3) championshipMode = true;
       lapEl.textContent = String(lap);
       levelEl.textContent = championshipMode ? `${level} ★` : String(level);

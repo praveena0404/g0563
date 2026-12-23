@@ -68,6 +68,10 @@
         <span class="hud-label">BEST</span>
         <span class="hud-value" id="bestValue">--:--.-</span>
       </div>
+      <div class="hud-row">
+        <span class="hud-label">HITS</span>
+        <span class="hud-value" id="hitsValue">0 / 8</span>
+      </div>
       <div class="progress-wrap">
         <div class="progress-header">
           <span class="hud-label">FINISH</span>
@@ -93,6 +97,26 @@
         <span class="key">SPACE</span><span>Drift</span>
         <span class="key">SHIFT</span><span>Nitro Boost</span>
         <span class="key">C</span><span>Championship</span>
+      </div>
+    </div>
+
+    <!-- Victory / Failure Overlay -->
+    <div class="end-overlay hidden" id="endOverlay">
+      <div class="end-card">
+        <div class="end-badge" id="endBadge">VICTORY</div>
+        <h1 class="end-title" id="endTitle">Championship Complete!</h1>
+        <p class="end-reason" id="endReason">You conquered all 5 levels.</p>
+        <div class="end-stats">
+          <div class="end-stat">
+            <span class="hud-label">FINAL SCORE</span>
+            <span class="end-stat-val" id="endScore">0</span>
+          </div>
+          <div class="end-stat">
+            <span class="hud-label">LEVEL REACHED</span>
+            <span class="end-stat-val" id="endLevel">1</span>
+          </div>
+        </div>
+        <button class="restart-btn" id="restartBtn">Race Again (R)</button>
       </div>
     </div>
   </div>
