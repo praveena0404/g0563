@@ -291,9 +291,18 @@
   let lap = 1;
   let level = 1;
   let score = 0;
+  let championshipMode = false;
   let lapStartTime = performance.now();
   let bestLapMs = null;
   let passedHalfway = false;
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyC") {
+      championshipMode = !championshipMode;
+      level = championshipMode ? Math.max(3, level) : 1;
+      levelEl.textContent = championshipMode ? `${level} ★` : String(level);
+    }
+  });
 
   // Camera state
   const camera = {
@@ -376,25 +385,30 @@
     const boostPressed = Boolean(keys["ShiftLeft"] || keys["ShiftRight"]);
 
     const trackInfo = getTrackInfo(car.x, car.y);
-    const onRoad = trackInfo.dist <= ROAD_WIDTH * 0.5 + CURB_WIDTH * 0.5;
+    const activeRoadWidth = championshipMode ? 130 : ROAD_WIDTH;
+    const onRoad = trackInfo.dist <= activeRoadWidth * 0.5 + CURB_WIDTH * 0.5;
 
     // Nitro boost activation, recharge & cooling system
     nitro.active =
       boostPressed && !nitro.overheated && nitro.charge > 0 && accelInput >= 0;
     if (nitro.active) {
       if (!nitro.wasActive) {
-        nitro.heat = Math.min(100, nitro.heat + 12);
+        nitro.heat = Math.min(100, nitro.heat + (championshipMode ? 16 : 12));
       }
       nitro.charge = Math.max(0, nitro.charge - 35 * dt);
-      nitro.heat = Math.min(100, nitro.heat + 22 * dt);
+      nitro.heat = Math.min(100, nitro.heat + (championshipMode ? 28 : 22) * dt);
       if (nitro.heat >= 100) {
         nitro.overheated = true;
       }
     } else {
-      const inCoolingZone = coolingZones.some(
+      const activeCoolingZones = championshipMode
+        ? coolingZones.slice(0, 1)
+        : coolingZones;
+      const inCoolingZone = activeCoolingZones.some(
         (cz) => Math.hypot(car.x - cz.x, car.y - cz.y) < cz.radius
       );
-      const coolRate = inCoolingZone ? 28 : 8;
+      const passiveCool = championshipMode ? 5 : 8;
+      const coolRate = inCoolingZone ? 28 : passiveCool;
       nitro.charge = Math.min(100, nitro.charge + 12 * dt);
       nitro.heat = Math.max(0, nitro.heat - coolRate * dt);
       if (nitro.overheated && nitro.heat <= 40) {
@@ -527,8 +541,10 @@
     }
 
     // Update & collide with rival vehicles
+    const rivalSpeedMult = championshipMode ? 1.35 : 1;
     for (const rv of rivals) {
-      rv.progress = (rv.progress + (rv.speed * dt) / (trackPoints.length * 14)) % 1;
+      rv.progress =
+        (rv.progress + (rv.speed * rivalSpeedMult * dt) / (trackPoints.length * 14)) % 1;
       const idx = Math.floor(rv.progress * trackPoints.length) % trackPoints.length;
       const pt = trackPoints[idx];
       rv.x = pt.x + pt.nx * rv.offset;
@@ -631,9 +647,10 @@
       }
       lap += 1;
       level += 1;
+      if (level >= 3) championshipMode = true;
       score += 500;
       lapEl.textContent = String(lap);
-      levelEl.textContent = String(level);
+      levelEl.textContent = championshipMode ? `${level} ★` : String(level);
       lapStartTime = now;
     }
 
@@ -671,6 +688,9 @@
       tipBannerEl.classList.add("warn");
     } else if (nitro.active) {
       tipBannerEl.textContent = "Nitro Boosting! Watch your HEAT meter and dodge road cones.";
+    } else if (championshipMode) {
+      tipBannerEl.textContent = "CHAMPIONSHIP STAGE: Narrow road, faster rivals & extreme heat!";
+      tipBannerEl.classList.add("warn");
     } else {
       tipBannerEl.textContent = "Hold W / ↑ to accelerate. Alternate SHIFT (Boost) & cooling!";
     }
@@ -742,15 +762,16 @@
     ctx.setLineDash([]);
 
     // Main asphalt road
+    const activeRoadWidth = championshipMode ? 130 : ROAD_WIDTH;
     traceTrackPath();
     ctx.strokeStyle = "#1e293b";
-    ctx.lineWidth = ROAD_WIDTH;
+    ctx.lineWidth = activeRoadWidth;
     ctx.stroke();
 
     // Inner asphalt racing groove
     traceTrackPath();
     ctx.strokeStyle = "#263347";
-    ctx.lineWidth = ROAD_WIDTH * 0.65;
+    ctx.lineWidth = activeRoadWidth * 0.65;
     ctx.stroke();
 
     // Dashed center line
@@ -943,7 +964,10 @@
     drawTrack();
 
     // Cooling zones (blue mist pads)
-    for (const cz of coolingZones) {
+    const activeCoolingZones = championshipMode
+      ? coolingZones.slice(0, 1)
+      : coolingZones;
+    for (const cz of activeCoolingZones) {
       ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
       ctx.beginPath();
       ctx.arc(cz.x, cz.y, cz.radius, 0, Math.PI * 2);
