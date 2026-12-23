@@ -5,6 +5,8 @@
   const speedEl = document.getElementById("speedValue");
   const surfaceEl = document.getElementById("surfaceBadge");
   const lapEl = document.getElementById("lapValue");
+  const energyEl = document.getElementById("energyValue");
+  const checkpointEl = document.getElementById("checkpointValue");
   const levelEl = document.getElementById("levelValue");
   const scoreEl = document.getElementById("scoreValue");
   const timeEl = document.getElementById("timeValue");
@@ -170,6 +172,40 @@
       radius: 13,
     });
   }
+
+  // Moving obstacles (oscillating hazard drones across the track)
+  const movingObstacles = [
+    { idx: 70, amp: 70, speed: 2.0, phase: 0, radius: 16, x: 0, y: 0 },
+    { idx: 170, amp: 75, speed: 2.3, phase: 1.5, radius: 16, x: 0, y: 0 },
+    { idx: 270, amp: 70, speed: 1.9, phase: 3.1, radius: 16, x: 0, y: 0 },
+  ];
+
+  // Objective 1: Energy Targets
+  const energyIndices = [25, 65, 115, 160, 210, 260, 315, 365];
+  const energyTargets = energyIndices.map((idx, i) => {
+    const pt = trackPoints[idx % trackPoints.length];
+    const offset = (i % 2 === 0 ? 1 : -1) * 42;
+    return {
+      x: pt.x + pt.nx * offset,
+      y: pt.y + pt.ny * offset,
+      radius: 14,
+      collected: false,
+    };
+  });
+  let energyCollected = 0;
+
+  // Objective 2: Sequential Checkpoints
+  const checkpointIndices = [90, 185, 280, 360];
+  const checkpoints = checkpointIndices.map((idx) => {
+    const pt = trackPoints[idx % trackPoints.length];
+    return {
+      x: pt.x,
+      y: pt.y,
+      angle: Math.atan2(pt.ty, pt.tx),
+      reached: false,
+    };
+  });
+  let currentCheckpoint = 0;
 
   // --- Input Handling ---
   const keys = {};
@@ -408,6 +444,43 @@
     }
     for (const obs of roadObstacles) {
       resolveCircleCollision(obs.x, obs.y, obs.radius);
+    }
+
+    // Update & collide with moving obstacles
+    const tSec = now * 0.001;
+    for (const mo of movingObstacles) {
+      const pt = trackPoints[mo.idx % trackPoints.length];
+      const offset = Math.sin(tSec * mo.speed + mo.phase) * mo.amp;
+      mo.x = pt.x + pt.nx * offset;
+      mo.y = pt.y + pt.ny * offset;
+      const prevVx = car.vx;
+      const prevVy = car.vy;
+      resolveCircleCollision(mo.x, mo.y, mo.radius);
+      if (car.vx !== prevVx || car.vy !== prevVy) {
+        score = Math.max(0, score - 50);
+      }
+    }
+
+    // Objective 1: Collect energy targets
+    for (const et of energyTargets) {
+      if (!et.collected && Math.hypot(car.x - et.x, car.y - et.y) < 30) {
+        et.collected = true;
+        energyCollected += 1;
+        score += 150;
+        nitro.charge = Math.min(100, nitro.charge + 25);
+        energyEl.textContent = `${energyCollected} / ${energyTargets.length}`;
+      }
+    }
+
+    // Objective 2: Reach sequential checkpoints
+    if (currentCheckpoint < checkpoints.length) {
+      const cp = checkpoints[currentCheckpoint];
+      if (Math.hypot(car.x - cp.x, car.y - cp.y) < ROAD_WIDTH * 0.55) {
+        cp.reached = true;
+        currentCheckpoint += 1;
+        score += 250;
+        checkpointEl.textContent = `${currentCheckpoint} / ${checkpoints.length}`;
+      }
     }
     car.speed = Math.hypot(car.vx, car.vy);
     camera.shake = Math.max(0, camera.shake - 30 * dt);
@@ -814,6 +887,63 @@
       ctx.beginPath();
       ctx.arc(obs.x, obs.y, obs.radius * 0.25, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Checkpoints
+    checkpoints.forEach((cp, idx) => {
+      ctx.save();
+      ctx.translate(cp.x, cp.y);
+      ctx.rotate(cp.angle);
+      const isNext = idx === currentCheckpoint;
+      ctx.strokeStyle = cp.reached
+        ? "rgba(52, 211, 153, 0.35)"
+        : isNext
+        ? "#34d399"
+        : "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = isNext ? 6 : 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -ROAD_WIDTH * 0.48);
+      ctx.lineTo(0, ROAD_WIDTH * 0.48);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Energy targets
+    for (const et of energyTargets) {
+      if (et.collected) continue;
+      ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
+      ctx.beginPath();
+      ctx.arc(et.x, et.y, et.radius + 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(et.x, et.y, et.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.beginPath();
+      ctx.arc(et.x, et.y, et.radius * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Moving obstacles (hazard drones)
+    for (const mo of movingObstacles) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+      ctx.beginPath();
+      ctx.arc(mo.x + 4, mo.y + 5, mo.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#ef4444";
+      ctx.beginPath();
+      ctx.arc(mo.x, mo.y, mo.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(mo.x, mo.y, mo.radius * 0.65, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // Skid marks
