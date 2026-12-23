@@ -287,7 +287,7 @@
     overheated: false,
   };
 
-  // Lap, level & score
+  // Lap, level, countdown timer & score
   let lap = 1;
   let level = 1;
   let score = 0;
@@ -295,6 +295,7 @@
   let cleanDrivingTime = 0;
   let peakHeatWithoutOverheat = 0;
   let lapStartTime = performance.now();
+  let timeRemaining = 60;
   let bestLapMs = null;
   let passedHalfway = false;
 
@@ -687,7 +688,19 @@
       peakHeatWithoutOverheat = 0;
     }
 
-    // Lap & level progression
+    // Countdown timer
+    timeRemaining = Math.max(0, timeRemaining - dt);
+    if (timeRemaining <= 0) {
+      // Time expired: reset current level timer & checkpoints
+      timeRemaining = Math.max(35, 60 - (Math.min(5, level) - 1) * 5);
+      lapStartTime = now;
+      passedHalfway = false;
+      currentCheckpoint = 0;
+      checkpoints.forEach((cp) => (cp.reached = false));
+      checkpointEl.textContent = `0 / ${checkpoints.length}`;
+    }
+
+    // Finish-line detection, level completion & time-based bonus
     const progress = trackInfo.index / trackPoints.length;
     if (progress > 0.45 && progress < 0.65) {
       passedHalfway = true;
@@ -699,13 +712,23 @@
         bestLapMs = lapTime;
         bestEl.textContent = formatTime(bestLapMs);
       }
+      const timeBonus = Math.round(timeRemaining * 15);
+      score += 500 + timeBonus;
       lap += 1;
-      level += 1;
+      level = Math.min(5, level + 1);
       if (level >= 3) championshipMode = true;
-      score += 500;
       lapEl.textContent = String(lap);
       levelEl.textContent = championshipMode ? `${level} ★` : String(level);
       lapStartTime = now;
+      timeRemaining = Math.max(35, 60 - (level - 1) * 5);
+
+      // Reset objectives for the next level
+      currentCheckpoint = 0;
+      checkpoints.forEach((cp) => (cp.reached = false));
+      checkpointEl.textContent = `0 / ${checkpoints.length}`;
+      energyCollected = 0;
+      energyTargets.forEach((et) => (et.collected = false));
+      energyEl.textContent = `0 / ${energyTargets.length}`;
     }
 
     // Smooth camera follow with velocity look-ahead
@@ -717,7 +740,8 @@
     // Update HUD
     speedEl.textContent = String(Math.round(car.speed * 0.36));
     scoreEl.textContent = String(Math.floor(score));
-    timeEl.textContent = formatTime(now - lapStartTime);
+    timeEl.textContent = formatTime(timeRemaining * 1000);
+    timeEl.style.color = timeRemaining <= 10 ? "#ef4444" : "#f8fafc";
     const progressPct = Math.round(progress * 100);
     progressFillEl.style.width = `${progressPct}%`;
     progressPctEl.textContent = `${progressPct}%`;
